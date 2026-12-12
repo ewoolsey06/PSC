@@ -177,7 +177,7 @@ def classify_sensors(df: pd.DataFrame, meta: dict) -> pd.DataFrame:
             if re.search(inc, text) and not (exc and re.search(exc, text)):
                 key = k
                 break
-        rows.append({"sensor_sn": str(sn), "match": key, "unit_api": unit, "text": text.strip()})
+        rows.append({"sensor_sn": str(sn), "match": key or "", "unit_api": unit or "", "text": text.strip()})
     return pd.DataFrame(rows)
 
 
@@ -185,9 +185,9 @@ def resolve_sensor_map(sensors: pd.DataFrame) -> dict:
     """measurement key -> sensor_sn (overrides win; otherwise first match)."""
     mapping = {}
     for _, r in sensors.iterrows():
-        if r["match"] and r["match"] not in mapping:
+        if isinstance(r["match"], str) and r["match"] in MEASUREMENTS and r["match"] not in mapping:
             mapping[r["match"]] = r["sensor_sn"]
-    mapping.update(SENSOR_OVERRIDES)
+    mapping.update({k: v for k, v in SENSOR_OVERRIDES.items() if k in MEASUREMENTS})
     return mapping
 
 
@@ -198,7 +198,7 @@ def unit_for(key: str, sensors: pd.DataFrame, mapping: dict) -> str:
     if sn is None:
         return default
     row = sensors[sensors["sensor_sn"] == sn]
-    if not row.empty and row.iloc[0]["unit_api"]:
+    if not row.empty and isinstance(row.iloc[0]["unit_api"], str) and row.iloc[0]["unit_api"]:
         return row.iloc[0]["unit_api"]
     return default
 
@@ -439,7 +439,8 @@ st.download_button(
 # ── Discovery / debugging ──
 with st.expander("Sensor discovery (check that each sensor was matched correctly)"):
     show = sensors.copy()
-    show["match"] = show["match"].fillna("(unmatched)")
+    show["match"] = show["match"].replace("", "(unmatched)").fillna("(unmatched)")
     st.dataframe(show, hide_index=True, width="stretch")
     st.caption("If a sensor is matched wrongly or missing, pin it with SENSOR_OVERRIDES at the top of the file.")
     st.write("Raw columns returned by the API:", list(df.columns))
+
