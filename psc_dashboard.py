@@ -10,12 +10,12 @@ import plotly.graph_objects as go
 import requests
 import streamlit as st
 
-st.set_page_config(page_title="Potomac Science Center", layout="wide")
+st.set_page_config(page_title="Potomac Science Center Live Data Dashboard", layout="wide")
 
 EASTERN_TZ = ZoneInfo("America/New_York")
 
 # ─────────────────────────── CONFIG ───────────────────────────
-STATION_NAME = "Mason Smart Flow - Potomac Science Center"
+STATION_NAME = "Potomac Science Center Live Data Dashboard"
 DEVICE_SERIAL = "22347755"
 
 # Token lookup order: .streamlit/secrets.toml -> env var -> fallback below.
@@ -62,7 +62,7 @@ MEASUREMENTS = {
     "diff_pressure": ("Diff. Pressure", "psi", r"diff", None),
     "pressure":    ("Bar. Pressure",    "psi", r"pressure|baro", r"diff"),
     "dew_point":   ("Dew Point",        "°F",  r"dew", None),
-    "rh":          ("RH",               "%",   r"\brh\b|humidity", None),
+    "rh":          ("Relative Humidity",               "%",   r"\brh\b|humidity", None),
     "wind_gust":   ("Wind Gust",        "mph", r"gust", None),
     "wind_speed":  ("Wind Speed",       "mph", r"wind\s*speed|windspeed", r"gust"),
     "wind_dir":    ("Wind Direction",   "°",   r"wind\s*dir|winddir|direction", None),
@@ -315,8 +315,9 @@ st.title(STATION_NAME)
 
 top_l, top_r = st.columns([4, 1])
 with top_l:
-    range_label = st.radio("Date range", list(RANGE_OPTIONS), index=list(RANGE_OPTIONS).index(DEFAULT_RANGE),
-                           horizontal=True)
+    range_label = st.segmented_control(
+        "Date range", list(RANGE_OPTIONS), default=DEFAULT_RANGE, selection_mode="single",
+    ) or DEFAULT_RANGE
 with top_r:
     if st.button("Refresh data"):
         st.cache_data.clear()
