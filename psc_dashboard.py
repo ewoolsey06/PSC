@@ -37,8 +37,6 @@ WATER_DEPTH_OFFSET_IN = 28.1
 
 # Sensor serial numbers for the PSC station (from LI-COR Cloud > Data).
 # Anything not listed here falls back to keyword auto-detection.
-# The "Sensor discovery" expander at the bottom of the page shows every
-# sensor_sn the API returned and what it was matched to.
 SENSOR_OVERRIDES = {
     "water_depth":   "22308167-1",   # Water Level - PSC (Sensor Depth, ft)
     "diff_pressure": "22308167-2",   # Diff. Pressure - PSC (psi)
@@ -454,11 +452,3 @@ st.download_button(
     file_name=f"potomac_science_center_{range_label.lower().replace(' ', '_')}.csv",
     mime="text/csv",
 )
-
-# ── Discovery / debugging ──
-with st.expander("Sensor discovery (check that each sensor was matched correctly)"):
-    show = sensors.copy()
-    show["match"] = show["match"].replace("", "(unmatched)").fillna("(unmatched)")
-    st.dataframe(show, hide_index=True, width="stretch")
-    st.caption("If a sensor is matched wrongly or missing, pin it with SENSOR_OVERRIDES at the top of the file.")
-    st.write("Raw columns returned by the API:", list(df.columns))
