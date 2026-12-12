@@ -33,19 +33,34 @@ RANGE_OPTIONS = {
 
 # Calibration offset for the water depth sensor, in INCHES (added to the
 # returned value; converted to feet below). Set to 0 for none.
-WATER_DEPTH_OFFSET_IN = 0.0
+WATER_DEPTH_OFFSET_IN = 28.1
 
-# If auto-detection picks the wrong sensor for a measurement, pin it here,
-# e.g. {"water_depth": "22347755-4"}. Use the "Sensor discovery" expander
-# at the bottom of the page to see every sensor_sn and what it was matched to.
-SENSOR_OVERRIDES = {}
+# Sensor serial numbers for the PSC station (from LI-COR Cloud > Data).
+# Anything not listed here falls back to keyword auto-detection.
+# The "Sensor discovery" expander at the bottom of the page shows every
+# sensor_sn the API returned and what it was matched to.
+SENSOR_OVERRIDES = {
+    "water_depth":   "22308167-1",   # Water Level - PSC (Sensor Depth, ft)
+    "diff_pressure": "22308167-2",   # Diff. Pressure - PSC (psi)
+    "water_temp":    "22308167-3",   # Water Temperature - PSC (°F)
+    "pressure":      "22308167-4",   # Bar. Pressure - PSC (psi)
+    "wind_speed":    "22332680-1",   # Wind Speed - PSC (mph)
+    "wind_gust":     "22332680-2",   # Gust Speed - PSC (mph)
+    "wind_dir":      "22332680-3",   # Wind Direction - PSC (°)
+    "rain":          "22334784-1",   # Precipitation - PSC (Rain, in)
+    "rain_acc":      "22334784-2",   # Accumulated Precipitation (in)
+    "air_temp":      "22423045-1",   # Air Temperature - PSC (°F)
+    "dew_point":     "22423045-3",   # Dew Point - PSC (°F)
+    "rh":            "22423045-2",   # RH - PSC (%)
+}
 
 # Measurement key -> (display label, default unit, include regex, exclude regex)
 # Rules are checked in order against each sensor's label/metadata text.
 MEASUREMENTS = {
-    "rain_acc":    ("Accumulated Rain", "in",  r"accum", None),
-    "rain":        ("Rain",             "in",  r"rain", r"accum"),
-    "pressure":    ("Bar. Pressure",    "psi", r"pressure|baro", None),
+    "rain_acc":    ("Accumulated Precipitation", "in", r"accum", None),
+    "rain":        ("Precipitation",    "in",  r"rain|precip", r"accum"),
+    "diff_pressure": ("Diff. Pressure", "psi", r"diff", None),
+    "pressure":    ("Bar. Pressure",    "psi", r"pressure|baro", r"diff"),
     "dew_point":   ("Dew Point",        "°F",  r"dew", None),
     "rh":          ("RH",               "%",   r"\brh\b|humidity", None),
     "wind_gust":   ("Wind Gust",        "mph", r"gust", None),
@@ -232,11 +247,13 @@ def base_layout(title, y_title, height=320):
     )
 
 
-def line_fig(s, name, y_title, color="#005138", title=None):
+def line_fig(s, name, y_title, color="#005138", title=None, nonnegative=False):
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=s.index, y=s.values, mode="lines", name=name,
                              line=dict(color=color, width=1.2)))
-    fig.update_layout(**base_layout(title or name, y_title))
+    fig.update_layout(**base_layout(name if title is None else title, y_title))
+    if nonnegative:
+        fig.update_yaxes(rangemode="nonnegative")
     return fig
 
 
@@ -358,6 +375,7 @@ with c1:
     else:
         fig = go.Figure(go.Bar(x=rain.index, y=rain.values, marker_color="#2b8cbe", name="Rain"))
         fig.update_layout(**base_layout("", f"Rain ({U('rain')})"))
+        fig.update_yaxes(rangemode="nonnegative")
         st.plotly_chart(fig, width="stretch")
 
 with c2:
@@ -366,7 +384,7 @@ with c2:
         st.info("No accumulated rain data.")
     else:
         st.plotly_chart(line_fig(rain_acc, "Accumulated Rain", f"Accumulated Rain ({U('rain_acc')})",
-                                 color="#08519c", title=""), width="stretch")
+                                 color="#08519c", title="", nonnegative=True), width="stretch")
 
 with c3:
     st.plotly_chart(
@@ -443,4 +461,3 @@ with st.expander("Sensor discovery (check that each sensor was matched correctly
     st.dataframe(show, hide_index=True, width="stretch")
     st.caption("If a sensor is matched wrongly or missing, pin it with SENSOR_OVERRIDES at the top of the file.")
     st.write("Raw columns returned by the API:", list(df.columns))
-
