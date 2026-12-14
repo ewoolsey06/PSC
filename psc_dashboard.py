@@ -84,7 +84,7 @@ MEASUREMENTS = {
 
 API_DEVICES_URL = "https://api.licor.cloud/v2/devices"
 API_DATA_URL = "https://api.licor.cloud/v1/data"
-MAX_WORKERS = 4
+MAX_WORKERS = 2
 
 
 def get_token() -> str:
@@ -123,22 +123,27 @@ def fetch_device_meta(serial: str) -> dict:
     return meta
 
 
-def fetch_chunk(session, serial, start_utc, end_utc):
+def fetch_chunk(session, serial, start_utc, end_utc, attempts=4):
+    """Fetch one time slice, retrying dropped connections, timeouts, 429s and 5xx errors."""
     params = {
         "loggers": serial,
         "start_date_time": start_utc.strftime("%Y-%m-%d %H:%M:%S"),
         "end_date_time": end_utc.strftime("%Y-%m-%d %H:%M:%S"),
     }
-    resp = None
-    for attempt in range(3):
-        resp = session.get(API_DATA_URL, headers=HEADERS, params=params, timeout=30)
-        if resp.status_code == 429:
-            time.sleep(2 ** attempt)
-            continue
-        break
-    if resp is None or resp.status_code != 200:
-        raise RuntimeError(f"Data request failed ({resp.status_code if resp is not None else 'no response'})")
-    return resp.json().get("data", [])
+    last_error = "unknown error"
+    for attempt in range(attempts):
+        try:
+            resp = session.get(API_DATA_URL, headers=HEADERS, params=params, timeout=30)
+            if resp.status_code == 200:
+                return resp.json().get("data", [])
+            last_error = f"HTTP {resp.status_code}"
+            if resp.status_code != 429 and resp.status_code < 500:
+                break  # client error (bad token, etc.): retrying won't help
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            last_error = str(exc)
+        if attempt < attempts - 1:
+            time.sleep(2 ** attempt)  # 1s, 2s, 4s
+    raise RuntimeError(f"Data request failed: {last_error}")
 
 
 @st.cache_data(ttl=300, show_spinner="Loading live data from LI-COR Cloud…")
@@ -152,11 +157,10 @@ def load_station_data(serial: str, days: int) -> pd.DataFrame:
         chunks.append((cur, nxt))
         cur = nxt
 
-    session = requests.Session()
-
     def work(c):
         try:
-            return fetch_chunk(session, serial, *c), None
+            with requests.Session() as session:  # one session per thread
+                return fetch_chunk(session, serial, *c), None
         except (RuntimeError, requests.RequestException) as exc:
             return [], str(exc)
 
@@ -336,8 +340,13 @@ with top_r:
 
 df = load_station_data(DEVICE_SERIAL, FETCH_DAYS)
 
-for e in df.attrs.get("errors", []):
-    st.warning(e)
+load_errors = df.attrs.get("errors", [])
+if load_errors:
+    load_station_data.clear()  # don't keep an incomplete result cached; retry on the next refresh
+    st.warning(
+        f"Some data couldn't be loaded from LI-COR Cloud ({load_errors[0]}). "
+        "Press Refresh data to try again."
+    )
 
 if df.empty:
     st.error("No data returned for this device. Check the serial number and token.")
