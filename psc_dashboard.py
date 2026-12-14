@@ -3,12 +3,20 @@ import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pandas as pd
 import plotly.graph_objects as go
 import requests
 import streamlit as st
+from PIL import Image, ImageOps
+
+try:  # optional: lets iPhone HEIC photos open even if they're named .jpg
+    from pillow_heif import register_heif_opener
+    register_heif_opener()
+except ImportError:
+    pass
 
 st.set_page_config(page_title="Potomac Science Center Live Data Dashboard", layout="wide")
 
@@ -22,6 +30,11 @@ DEVICE_SERIAL = "22347755"
 # Best practice: put TOKEN in secrets.toml / Streamlit Cloud secrets and
 # delete the fallback so the token never lands in your repo.
 FALLBACK_TOKEN = "4ZZM5QQeXEojfTpCSBvtosqlHORAzjrkDCZnyQwK11ymxNih"
+
+# Sensor location (for the map) and site photos folder (next to this file in the repo)
+SENSOR_LAT, SENSOR_LON = 38.65827821707526, -77.2357628110363
+PHOTOS_DIR = Path(__file__).parent / "Photos"
+THUMB_SIZE = (800, 600)   # every thumbnail is cropped to this same 4:3 size
 
 FETCH_DAYS = 7                      # history pulled from the API
 DEFAULT_RANGE = "3 Days"
@@ -436,6 +449,75 @@ with w3:
         })
     if rows:
         st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch", height=300)
+
+# ── Sensor location & photos ──
+st.subheader("Sensor Location & Photos")
+
+
+def _photo_sort_key(path: Path):
+    nums = re.findall(r"\d+", path.stem)
+    return (int(nums[0]) if nums else 10**9, path.name.lower())
+
+
+@st.cache_data(show_spinner=False)
+def load_photo(path_str: str, mtime: float):
+    """Return (thumbnail, full_image, None) or (None, None, reason it couldn't be read).
+
+    The thumbnail is center-cropped to THUMB_SIZE so every photo looks the same;
+    the full image keeps its original proportions for the full screen view.
+    """
+    path = Path(path_str)
+    try:
+        with Image.open(path) as im:
+            full = ImageOps.exif_transpose(im).convert("RGB")
+            full.thumbnail((1600, 1600))  # keeps the page fast
+            thumb = ImageOps.fit(full, THUMB_SIZE, method=Image.LANCZOS, centering=(0.5, 0.5))
+            return thumb, full, None
+    except Exception:
+        head = path.read_bytes()[:64]
+        if not head:
+            reason = "the file is empty"
+        elif head.startswith(b"version https://git-lfs"):
+            reason = "it's a Git LFS pointer, not the real image"
+        elif head[4:8] == b"ftyp":
+            reason = "it looks like an iPhone HEIC photo renamed to .jpg"
+        else:
+            reason = "it isn't a valid image file"
+        return None, None, reason
+
+
+@st.dialog("Site Photo", width="large")
+def show_full_photo(name: str, full):
+    st.image(full, caption=name, width="stretch")
+
+
+photos = sorted(
+    (p for p in PHOTOS_DIR.glob("*") if p.suffix.lower() in {".jpg", ".jpeg", ".png"}),
+    key=_photo_sort_key,
+) if PHOTOS_DIR.is_dir() else []
+
+map_col, photo_col = st.columns([1, 3])
+with map_col:
+    st.map(
+        pd.DataFrame({"lat": [SENSOR_LAT], "lon": [SENSOR_LON]}),
+        latitude="lat", longitude="lon", zoom=15, size=15, color="#005138", height=220,
+    )
+    st.caption(f"{SENSOR_LAT:.5f}, {SENSOR_LON:.5f}")
+
+with photo_col:
+    if not photos:
+        st.info("No photos found. Add images (Pic1.jpg, Pic2.jpg, …) to the Photos folder next to this file.")
+    else:
+        # One row: every photo gets an equal-width column
+        for col, photo in zip(st.columns(len(photos), gap="small"), photos):
+            with col:
+                thumb, full, reason = load_photo(str(photo), photo.stat().st_mtime)
+                if thumb is None:
+                    st.warning(f"Couldn't read {photo.name}: {reason}.")
+                else:
+                    st.image(thumb, width="stretch")
+                    if st.button("⛶ Full screen", key=f"fs_{photo.name}", width="stretch"):
+                        show_full_photo(photo.name, full)
 
 # ── Download ──
 st.subheader("Download Data")
